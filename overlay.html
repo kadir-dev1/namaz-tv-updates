@@ -36,7 +36,7 @@ var Namaz = (function () {
     bn: { fajr: "ফজর", zuhr: "যোহর", jumuah: "জুমা", asr: "আসর", maghrib: "মাগরিব", isha: "এশা",
           current: "চলছে:", from: "", to: "থেকে", until: "পর্যন্ত", upcoming: "পরের ওয়াক্ত:",
           startsAt: "শুরু হবে", atSuffix: "", none: "এখন কোনো ওয়াক্ত নেই", ended: "শেষ হয়েছে",
-          inn: "আর", h: " ঘণ্টা", m: " মিনিট",   // digits stay English (add digits: "০১২৩৪৫৬৭৮৯" for Bengali digits)
+          inn: "", left: "বাকি", h: " ঘণ্টা", m: " মিনিট",   // digits stay English (add digits: "০১২৩৪৫৬৭৮৯" for Bengali digits)
           // time-of-day word written before the time, e.g. "ভোর ৪:৪১", "দুপুর ১১:৫৩"
           period: function (h, style) {
             if (style === "ampm") return null;
@@ -118,7 +118,7 @@ var Namaz = (function () {
   function left(mins, L) {
     mins = Math.max(0, Math.ceil(mins));
     var h = Math.floor(mins / 60), m = mins % 60;
-    return L.inn + " " + (h ? digits(h, L) + L.h + " " : "") + digits(m, L) + L.m;
+    return (L.inn ? L.inn + " " : "") + (h ? digits(h, L) + L.h + " " : "") + digits(m, L) + L.m + (L.left ? " " + L.left : "");
   }
 
   return { compute: compute, clock: clock, left: left, LABELS: LABELS, istNow: istNow };
