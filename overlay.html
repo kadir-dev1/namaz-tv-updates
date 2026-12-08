@@ -32,10 +32,10 @@ var Namaz = (function () {
   var LABELS = {
     en: { fajr: "Fajr", zuhr: "Zuhr", jumuah: "Jumu'ah", asr: "Asr", maghrib: "Maghrib", isha: "Isha",
           current: "Current waqt:", from: "from", to: "to", upcoming: "Upcoming:", startsAt: "starts at",
-          none: "No waqt now", ended: "Fajr ended at", inn: "in", h: "h", m: "m", am: "AM", pm: "PM" },
+          none: "No waqt now", ended: "ended at", inn: "in", h: "h", m: "m", am: "AM", pm: "PM" },
     bn: { fajr: "ফজর", zuhr: "যোহর", jumuah: "জুমা", asr: "আসর", maghrib: "মাগরিব", isha: "এশা",
           current: "চলছে:", from: "", to: "থেকে", until: "পর্যন্ত", upcoming: "পরের ওয়াক্ত:",
-          startsAt: "শুরু হবে", atSuffix: "", none: "এখন কোনো ওয়াক্ত নেই", ended: "ফজর শেষ হয়েছে",
+          startsAt: "শুরু হবে", atSuffix: "", none: "এখন কোনো ওয়াক্ত নেই", ended: "শেষ হয়েছে",
           inn: "আর", h: " ঘণ্টা", m: " মিনিট",   // digits stay English (add digits: "০১২৩৪৫৬৭৮৯" for Bengali digits)
           // time-of-day word written before the time, e.g. "ভোর ৪:৪১", "দুপুর ১১:৫৩"
           period: function (h, style) {
@@ -62,9 +62,14 @@ var Namaz = (function () {
     return o;
   }
 
-  // Returns {current:{key,start,end}|null, gapAfterFajr:minute|null, next:{key,start}}
+  // Returns {current:{key,start,end}|null, ended:{key,at}|null, next:{key,start}}
   // All minutes are relative to today's 00:00 IST (negative = yesterday, >1440 = tomorrow).
-  function compute(days, ms, offset) {
+  // A waqt's "end" is the last minute shown on screen ("till 3:18"); it stays current
+  // through that whole minute. Each waqt ends `gap` minutes before the next one starts
+  // (Fajr: before sunrise); Asr ends `asrGap` minutes before Maghrib.
+  function compute(days, ms, offset, gap, asrGap) {
+    if (gap === undefined) gap = 1;
+    if (asrGap === undefined) asrGap = 6;
     var now = istNow(ms);
     var nowMin = now.getUTCHours() * 60 + now.getUTCMinutes() + now.getUTCSeconds() / 60;
     var y = dayTimes(days, new Date(now.getTime() - 864e5), offset);
@@ -74,23 +79,25 @@ var Namaz = (function () {
     var friday = now.getUTCDay() === 5;
     var zuhrKey = friday ? "jumuah" : "zuhr";
     var periods = [
-      { key: "isha", start: y.isha - 1440, end: t.fajr },
-      { key: "fajr", start: t.fajr, end: t.sunrise },
-      { key: zuhrKey, start: t.zuhr, end: t.asr },
-      { key: "asr", start: t.asr, end: t.maghrib },
-      { key: "maghrib", start: t.maghrib, end: t.isha },
-      { key: "isha", start: t.isha, end: n.fajr + 1440 }
+      { key: "isha", start: y.isha - 1440, end: t.fajr - gap },
+      { key: "fajr", start: t.fajr, end: t.sunrise - gap },
+      { key: zuhrKey, start: t.zuhr, end: t.asr - gap },
+      { key: "asr", start: t.asr, end: t.maghrib - asrGap },
+      { key: "maghrib", start: t.maghrib, end: t.isha - gap },
+      { key: "isha", start: t.isha, end: n.fajr + 1440 - gap }
     ];
     var starts = [
       { key: "fajr", start: t.fajr }, { key: zuhrKey, start: t.zuhr }, { key: "asr", start: t.asr },
       { key: "maghrib", start: t.maghrib }, { key: "isha", start: t.isha }, { key: "fajr", start: n.fajr + 1440 }
     ];
-    var cur = null, next = null, i;
-    for (i = 0; i < periods.length; i++)
-      if (nowMin >= periods[i].start && nowMin < periods[i].end) { cur = periods[i]; break; }
+    var cur = null, next = null, ended = null, i;
+    for (i = 0; i < periods.length; i++) {
+      if (nowMin >= periods[i].start && nowMin < periods[i].end + 1) { cur = periods[i]; break; }
+      if (nowMin >= periods[i].end + 1) ended = { key: periods[i].key, at: periods[i].end };
+    }
     for (i = 0; i < starts.length; i++)
       if (starts[i].start > nowMin) { next = starts[i]; break; }
-    return { now: nowMin, current: cur, gapAfterFajr: cur ? null : t.sunrise, next: next };
+    return { now: nowMin, current: cur, ended: cur ? null : ended, next: next };
   }
 
   function digits(str, L) {
@@ -135,7 +142,7 @@ var Namaz = (function () {
     bar.style.fontSize = (c.fontSizeVw || 1.9) + "vw";
     bar.style.padding = (c.barPaddingVw || 0.45) + "vw 1vw";
     bar.style.background = c.barBackground || "rgba(0,0,0,.6)";
-    var r = Namaz.compute(data.times.days, undefined, c.offsetMinutes || 0);
+    var r = Namaz.compute(data.times.days, undefined, c.offsetMinutes || 0, c.endBeforeNextMinutes, c.asrEndBeforeMaghribMinutes);
     if (!r) { bar.innerHTML = '<span class="seg">Prayer times unavailable</span>'; return report(bar); }
     var sepHtml = span("sep", col.separator || "#9CA3AF", "•");
     var html = "";
@@ -147,7 +154,7 @@ var Namaz = (function () {
         (L.until ? span("lbl", col.label, L.until) : "") + "</span>";
     } else {
       html += '<span class="seg">' + span("lbl", col.label, L.none) +
-        span("small", col.label, "(" + L.ended + " " + Namaz.clock(r.gapAfterFajr, L, st) + ")") + "</span>";
+        (r.ended ? span("small", col.label, "(" + L[r.ended.key] + " " + L.ended + " " + Namaz.clock(r.ended.at, L, st) + ")") : "") + "</span>";
     }
     if (r.next) {
       html += sepHtml + '<span class="seg">' + span("lbl", col.label, L.upcoming) + span("name", col.nextName, L[r.next.key]) +

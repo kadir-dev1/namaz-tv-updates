@@ -1,5 +1,7 @@
 {
   "offsetMinutes": 3,
+  "endBeforeNextMinutes": 1,
+  "asrEndBeforeMaghribMinutes": 6,
   "language": "bn",
   "timeStyle": "ampm",
   "fontSizeVw": 1.75,
