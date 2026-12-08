@@ -1,0 +1,18 @@
+{
+  "offsetMinutes": 3,
+  "language": "en",
+  "fontSizeVw": 1.9,
+  "barPaddingVw": 0.45,
+  "barBackground": "linear-gradient(to bottom, rgba(0,0,0,0.72), rgba(0,0,0,0.55))",
+  "colors": {
+    "label": "#E5E7EB",
+    "currentName": "#86EFAC",
+    "currentTimes": "#F0FDF4",
+    "nextName": "#FCD34D",
+    "nextTime": "#FEF9C3",
+    "countdown": "#BAE6FD",
+    "separator": "#9CA3AF"
+  },
+  "showCountdown": true,
+  "showClock": true
+}
