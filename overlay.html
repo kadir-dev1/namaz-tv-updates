@@ -34,8 +34,16 @@ var Namaz = (function () {
           current: "Current waqt:", from: "from", to: "to", upcoming: "Upcoming:", startsAt: "starts at",
           none: "No waqt now", ended: "Fajr ended at", inn: "in", h: "h", m: "m", am: "AM", pm: "PM" },
     bn: { fajr: "ফজর", zuhr: "যোহর", jumuah: "জুমা", asr: "আসর", maghrib: "মাগরিব", isha: "এশা",
-          current: "বর্তমান ওয়াক্ত:", from: "", to: "থেকে", upcoming: "পরবর্তী:", startsAt: "শুরু",
-          none: "এখন কোনো ওয়াক্ত নেই", ended: "ফজর শেষ হয়েছে", inn: "আর", h: "ঘ", m: "মি", am: "", pm: "" }
+          current: "চলছে:", from: "", to: "থেকে", until: "পর্যন্ত", upcoming: "পরের ওয়াক্ত:",
+          startsAt: "শুরু হবে", atSuffix: "", none: "এখন কোনো ওয়াক্ত নেই", ended: "ফজর শেষ হয়েছে",
+          inn: "আর", h: " ঘণ্টা", m: " মিনিট",   // digits stay English (add digits: "০১২৩৪৫৬৭৮৯" for Bengali digits)
+          // time-of-day word written before the time, e.g. "ভোর ৪:৪১", "দুপুর ১১:৫৩"
+          period: function (h, style) {
+            if (style === "ampm") return null;
+            if (h < 3) return "রাত"; if (h < 6) return "ভোর"; if (h < 12) return "সকাল";
+            if (h < 16) return "দুপুর"; if (h < 18) return "বিকেল"; if (h < 20) return "সন্ধ্যা"; return "রাত";
+          },
+          am: "AM", pm: "PM" }   // AM/PM stay in English letters
   };
 
   function mins(s) { var p = s.split(":"); return (+p[0]) * 60 + (+p[1]); }
@@ -85,17 +93,25 @@ var Namaz = (function () {
     return { now: nowMin, current: cur, gapAfterFajr: cur ? null : t.sunrise, next: next };
   }
 
-  function clock(m, L) {
+  function digits(str, L) {
+    return L.digits ? String(str).replace(/[0-9]/g, function (d) { return L.digits[+d]; }) : String(str);
+  }
+
+  function clock(m, L, style) {
     m = ((Math.round(m) % 1440) + 1440) % 1440;
-    var h = Math.floor(m / 60), mm = m % 60, ap = h < 12 ? L.am : L.pm;
+    var h = Math.floor(m / 60), mm = m % 60;
     var h12 = h % 12 === 0 ? 12 : h % 12;
-    return h12 + ":" + pad(mm) + (ap ? " " + ap : "");
+    var t = digits(h12 + ":" + pad(mm), L);
+    var word = L.period ? L.period(h, style) : null;
+    if (word) return word + " " + t;
+    var ap = h < 12 ? L.am : L.pm;
+    return t + (ap ? " " + ap : "");
   }
 
   function left(mins, L) {
     mins = Math.max(0, Math.ceil(mins));
     var h = Math.floor(mins / 60), m = mins % 60;
-    return L.inn + " " + (h ? h + L.h + " " : "") + m + L.m;
+    return L.inn + " " + (h ? digits(h, L) + L.h + " " : "") + digits(m, L) + L.m;
   }
 
   return { compute: compute, clock: clock, left: left, LABELS: LABELS, istNow: istNow };
@@ -115,7 +131,7 @@ var Namaz = (function () {
   function render() {
     var bar = document.getElementById("bar");
     if (!data || !data.times || !data.config) { bar.innerHTML = '<span class="seg">Prayer times unavailable</span>'; return report(bar); }
-    var c = data.config, col = c.colors || {}, L = Namaz.LABELS[c.language] || Namaz.LABELS.en;
+    var c = data.config, col = c.colors || {}, L = Namaz.LABELS[c.language] || Namaz.LABELS.en, st = c.timeStyle;
     bar.style.fontSize = (c.fontSizeVw || 1.9) + "vw";
     bar.style.padding = (c.barPaddingVw || 0.45) + "vw 1vw";
     bar.style.background = c.barBackground || "rgba(0,0,0,.6)";
@@ -123,18 +139,19 @@ var Namaz = (function () {
     if (!r) { bar.innerHTML = '<span class="seg">Prayer times unavailable</span>'; return report(bar); }
     var sepHtml = span("sep", col.separator || "#9CA3AF", "•");
     var html = "";
-    if (c.showClock) html += '<span class="seg">' + span("small", col.label, Namaz.clock(r.now, L)) + "</span>" + sepHtml;
+    if (c.showClock) html += '<span class="seg">' + span("small", col.label, Namaz.clock(r.now, L, st)) + "</span>" + sepHtml;
     if (r.current) {
       html += '<span class="seg">' + span("lbl", col.label, L.current) + span("name", col.currentName, L[r.current.key]) +
-        (L.from ? span("lbl", col.label, L.from) : "") + span("", col.currentTimes, Namaz.clock(r.current.start, L)) +
-        span("lbl", col.label, L.to) + span("", col.currentTimes, Namaz.clock(r.current.end, L)) + "</span>";
+        (L.from ? span("lbl", col.label, L.from) : "") + span("", col.currentTimes, Namaz.clock(r.current.start, L, st)) +
+        span("lbl", col.label, L.to) + span("", col.currentTimes, Namaz.clock(r.current.end, L, st)) +
+        (L.until ? span("lbl", col.label, L.until) : "") + "</span>";
     } else {
       html += '<span class="seg">' + span("lbl", col.label, L.none) +
-        span("small", col.label, "(" + L.ended + " " + Namaz.clock(r.gapAfterFajr, L) + ")") + "</span>";
+        span("small", col.label, "(" + L.ended + " " + Namaz.clock(r.gapAfterFajr, L, st) + ")") + "</span>";
     }
     if (r.next) {
       html += sepHtml + '<span class="seg">' + span("lbl", col.label, L.upcoming) + span("name", col.nextName, L[r.next.key]) +
-        span("lbl", col.label, L.startsAt) + span("", col.nextTime, Namaz.clock(r.next.start, L)) +
+        span("lbl", col.label, L.startsAt) + span("", col.nextTime, Namaz.clock(r.next.start, L, st) + (L.atSuffix || "")) +
         (c.showCountdown ? span("small", col.countdown, "(" + Namaz.left(r.next.start - r.now, L) + ")") : "") + "</span>";
     }
     bar.innerHTML = '<span id="row">' + html + '</span>';
@@ -151,6 +168,9 @@ var Namaz = (function () {
   }
   window.reloadData = function () { loadData(); render(); };
   loadData(); render();
+  // measure again once fonts are ready, so the auto-shrink uses the real text width
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
+  setTimeout(render, 1500);
   setInterval(render, 15000);
 })();
 </script>

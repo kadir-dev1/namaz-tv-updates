@@ -1,7 +1,8 @@
 {
   "offsetMinutes": 3,
-  "language": "en",
-  "fontSizeVw": 1.9,
+  "language": "bn",
+  "timeStyle": "ampm",
+  "fontSizeVw": 1.75,
   "barPaddingVw": 0.45,
   "barBackground": "linear-gradient(to bottom, rgba(0,0,0,0.72), rgba(0,0,0,0.55))",
   "colors": {
