@@ -9,13 +9,14 @@
   html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
   #bar {
     box-sizing: border-box; width: 100vw;
-    display: flex; align-items: center; justify-content: center;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
     font-family: "Roboto", "Noto Sans Bengali", "Noto Sans", sans-serif;
     font-weight: 800; white-space: nowrap; letter-spacing: 0.02em;
     text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 6px rgba(0,0,0,.8);
     border-bottom: 2px solid rgba(134,239,172,.55);
   }
   #row { display: inline-flex; align-items: center; gap: 1.2vw; }
+  #dates { font-size: .8em; margin-top: .12em; }
   .seg { display: inline-flex; align-items: baseline; gap: .45em; }
   .lbl { font-weight: 700; opacity: .95; }
   .name { font-weight: 900; text-transform: uppercase; }
@@ -32,7 +33,10 @@ var Namaz = (function () {
   var LABELS = {
     en: { fajr: "Fajr", zuhr: "Zuhr", jumuah: "Jumu'ah", asr: "Asr", maghrib: "Maghrib", isha: "Isha",
           current: "Current waqt:", from: "from", to: "to", upcoming: "Upcoming:", startsAt: "starts at",
-          none: "No waqt now", ended: "ended at", inn: "in", h: "h", m: "m", am: "AM", pm: "PM" },
+          none: "No waqt now", ended: "ended at", inn: "in", h: "h", m: "m", am: "AM", pm: "PM",
+          bnMonths: ["Baishakh", "Jyaistha", "Asharh", "Shraban", "Bhadra", "Ashwin", "Kartik", "Agrahayan", "Poush", "Magh", "Falgun", "Chaitra"],
+          enMonths: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+          arMonths: ["Muharram", "Safar", "Rabi al-Awwal", "Rabi al-Thani", "Jumada al-Ula", "Jumada al-Thani", "Rajab", "Shaban", "Ramadan", "Shawwal", "Dhul Qadah", "Dhul Hijjah"] },
     bn: { fajr: "ফজর", zuhr: "যোহর", jumuah: "জুমা", asr: "আসর", maghrib: "মাগরিব", isha: "এশা",
           current: "চলছে:", from: "", to: "থেকে", until: "পর্যন্ত", upcoming: "পরের ওয়াক্ত:",
           startsAt: "শুরু হবে", atSuffix: "", none: "এখন কোনো ওয়াক্ত নেই", ended: "শেষ হয়েছে",
@@ -43,7 +47,10 @@ var Namaz = (function () {
             if (h < 3) return "রাত"; if (h < 6) return "ভোর"; if (h < 12) return "সকাল";
             if (h < 16) return "দুপুর"; if (h < 18) return "বিকেল"; if (h < 20) return "সন্ধ্যা"; return "রাত";
           },
-          am: "AM", pm: "PM" }   // AM/PM stay in English letters
+          am: "AM", pm: "PM",   // AM/PM stay in English letters
+          bnMonths: ["বৈশাখ", "জ্যৈষ্ঠ", "আষাঢ়", "শ্রাবণ", "ভাদ্র", "আশ্বিন", "কার্তিক", "অগ্রহায়ণ", "পৌষ", "মাঘ", "ফাল্গুন", "চৈত্র"],
+          enMonths: ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"],
+          arMonths: ["মহররম", "সফর", "রবিউল আউয়াল", "রবিউস সানি", "জমাদিউল আউয়াল", "জমাদিউস সানি", "রজব", "শাবান", "রমজান", "শাওয়াল", "জিলকদ", "জিলহজ"] }
   };
 
   function mins(s) { var p = s.split(":"); return (+p[0]) * 60 + (+p[1]); }
@@ -121,7 +128,31 @@ var Namaz = (function () {
     return (L.inn ? L.inn + " " : "") + (h ? digits(h, L) + L.h + " " : "") + digits(m, L) + L.m + (L.left ? " " + L.left : "");
   }
 
-  return { compute: compute, clock: clock, left: left, LABELS: LABELS, istNow: istNow };
+  // Looks a day up in a month table from config.json: { "1433": "12 month start dates", ... }.
+  // `day` = whole days since 1970. Returns {d, m (0-11), y}, or null when the table doesn't cover it.
+  function lookup(table, day) {
+    var best = null, y, i;
+    for (y in table || {}) {
+      var st = String(table[y]).split(" ");
+      for (i = 0; i < st.length; i++) {
+        var s = Date.parse(st[i] + "T00:00:00Z") / 864e5;
+        if (s <= day && (!best || s > best.s)) best = { s: s, d: day - s + 1, m: i, y: +y };
+      }
+    }
+    return best && best.d <= 32 ? best : null;
+  }
+
+  // Today's date in the three calendars. Bengali and English change at midnight India time;
+  // the Arabic (Hijri) day starts at Maghrib unless dates.hijriChangesAtMaghrib is false.
+  function dates(cfg, days, ms, offset) {
+    var now = istNow(ms), day = Math.floor(now.getTime() / 864e5), t = dayTimes(days, now, offset);
+    var evening = cfg.hijriChangesAtMaghrib !== false && t && now.getUTCHours() * 60 + now.getUTCMinutes() >= t.maghrib;
+    return { bn: lookup(cfg.bengaliMonths, day),
+             en: { d: now.getUTCDate(), m: now.getUTCMonth(), y: now.getUTCFullYear() },
+             ar: lookup(cfg.hijriMonths, day + (evening ? 1 : 0)) };
+  }
+
+  return { compute: compute, clock: clock, left: left, LABELS: LABELS, istNow: istNow, dates: dates, digits: digits };
 })();
 
 // ---------- rendering ----------
@@ -134,6 +165,19 @@ var Namaz = (function () {
   }
   function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
   function span(cls, color, text) { return '<span class="' + cls + '" style="color:' + color + '">' + esc(text) + '</span>'; }
+
+  // second line: Bengali, English and Arabic date. Any problem here must never hide the namaz times.
+  function datesHtml(c, col, L) {
+    try {
+      if (!c.dates || !c.dates.show) return "";
+      var r = Namaz.dates(c.dates, data.times.days, undefined, c.offsetMinutes || 0), out = [];
+      var color = { bn: col.currentName, en: col.nextName, ar: col.countdown };
+      ["bn", "en", "ar"].forEach(function (k) {
+        if (r[k]) out.push(span("", color[k], Namaz.digits(r[k].d, L) + " " + L[k + "Months"][r[k].m] + " " + Namaz.digits(r[k].y, L)));
+      });
+      return '<span id="dates">' + out.join(span("", col.label, ", ")) + "</span>";
+    } catch (e) { return ""; }
+  }
 
   function render() {
     var bar = document.getElementById("bar");
@@ -161,7 +205,7 @@ var Namaz = (function () {
         span("lbl", col.label, L.startsAt) + span("", col.nextTime, Namaz.clock(r.next.start, L, st) + (L.atSuffix || "")) +
         (c.showCountdown ? span("small", col.countdown, "(" + Namaz.left(r.next.start - r.now, L) + ")") : "") + "</span>";
     }
-    bar.innerHTML = '<span id="row">' + html + '</span>';
+    bar.innerHTML = '<span id="row">' + html + '</span>' + datesHtml(c, col, L);
     // shrink the text a little if it would run past the screen edge
     var size = c.fontSizeVw || 1.9;
     var row = document.getElementById("row");
